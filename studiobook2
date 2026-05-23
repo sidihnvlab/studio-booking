@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Noctis Vox Lab - Studio Booking</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background-color: #0a0805; color: #d4a574; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .header { border-bottom: 1px solid #4a4038; padding: 24px; background-color: #0a0805; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+    h1 { font-size: 28px; margin: 0; color: #d4a574; }
+    h2 { font-size: 24px; margin-bottom: 24px; color: #d4a574; }
+    h3 { font-size: 18px; margin-bottom: 16px; color: #d4a574; font-weight: 600; }
+    p { color: #9b8b7e; }
+    input, select { width: 100%; padding: 12px; background-color: #1a1410; border: 1px solid #4a4038; color: #d4a574; border-radius: 6px; margin-bottom: 16px; font-size: 14px; }
+    input:disabled { opacity: 0.5; }
+    button { padding: 12px 24px; background-color: #d4a574; color: #0a0805; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 14px; }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .grid { display: grid; gap: 24px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .card { padding: 20px; background-color: #1a1410; border: 1px solid #4a4038; border-radius: 6px; }
+    .booking-card { padding: 16px; background-color: #1a1410; border: 1px solid #4a4038; border-radius: 6px; margin-bottom: 16px; }
+    .label { display: block; margin-bottom: 8px; font-weight: 600; color: #d4a574; font-size: 14px; }
+    .button-group { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .button-secondary { background-color: #1a1410; color: #d4a574; border: 1px solid #4a4038; }
+    .footer { border-top: 1px solid #4a4038; padding: 24px; text-align: center; font-size: 12px; color: #9b8b7e; margin-top: 60px; }
+    .step-1, .step-2 { display: none; }
+    .step-1.active, .step-2.active { display: block; }
+    .success { text-align: center; color: #d4a574; }
+    .duration-buttons { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .duration-btn { padding: 10px 16px; background-color: #1a1410; color: #d4a574; border: 1px solid #4a4038; border-radius: 6px; cursor: pointer; }
+    .duration-btn.active { background-color: #d4a574; color: #0a0805; border-color: #d4a574; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const SUPABASE_URL = 'https://yinpcjgunxmcwerlwcun.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_J2UoEO7hXL7iB17MAmx6EQ_SorC7ccs';
+    const PAYPAL_LINK = 'paypal.me/noctisvoxlab';
+
+    function App() {
+      const [isVipMode, setIsVipMode] = useState(false);
+      const [vipPassword, setVipPassword] = useState('');
+      const [bookings, setBookings] = useState([]);
+      const [vipPasswordFromDB, setVipPasswordFromDB] = useState('Noctis2025');
+
+      useEffect(() => {
+        loadVipPassword();
+      }, []);
+
+      const loadVipPassword = async () => {
+        try {
+          const response = await fetch(`${SUPABASE_URL}/rest/v1/admin_settings?limit=1`, {
+            headers: { 'apikey': SUPABASE_KEY }
+          });
+          const data = await response.json();
+          if (data && data.length > 0) {
+            setVipPasswordFromDB(data[0].vip_password);
+          }
+        } catch (e) {
+          console.error('Error loading password:', e);
+        }
+      };
+
+      const handleVipLogin = () => {
+        if (vipPassword === vipPasswordFromDB) {
+          setIsVipMode(true);
+          setVipPassword('');
+          loadBookings();
+        } else {
+          alert('Mot de passe incorrect');
+          setVipPassword('');
+        }
+      };
+
+      const loadBookings = async () => {
+        try {
+          const response = await fetch(`${SUPABASE_URL}/rest/v1/bookings?order=created_at.desc`, {
+            headers: { 'apikey': SUPABASE_KEY }
+          });
+          const data = await response.json();
+          setBookings(Array.isArray(data) ? data : []);
+        } catch (e) {
+          console.error('Error loading bookings:', e);
+        }
+      };
+
+      if (isVipMode) {
+        return <DashboardPage onLogout={() => setIsVipMode(false)} bookings={bookings} onBookingsChange={loadBookings} vipPasswordFromDB={vipPasswordFromDB} onPasswordChange={loadVipPassword} />;
+      }
+
+      return <BookingPage onVipClick={() => {}} vipPassword={vipPassword} setVipPassword={setVipPassword} handleVipLogin={handleVipLogin} />;
+    }
+
+    function BookingPage({ onVipClick, vipPassword, setVipPassword, handleVipLogin }) {
+      const [step, setStep] = useState(1);
+      const [selectedDate, setSelectedDate] = useState('');
+      const [startTime, setStartTime] = useState('');
+      const [duration, setDuration] = useState(2);
+      const [clientName, setClientName] = useState('');
+      const [clientEmail, setClientEmail] = useState('');
+      const [clientPhone, setClientPhone] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [success, setSuccess] = useState(false);
+      const [showVipLogin, setShowVipLogin] = useState(false);
+
+      const getAvailableHours = () => {
+        if (!selectedDate) return [];
+        const date = new Date(selectedDate);
+        const dayOfWeek = date.getDay();
+        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+        if (isWeekend) {
+          return Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+        } else {
+          return Array.from({ length: 5 }, (_, i) => String(20 + i).padStart(2, '0'));
+        }
+      };
+
+      const getStudioHours = () => {
+        if (!selectedDate) return '';
+        const date = new Date(selectedDate);
+        const dayOfWeek = date.getDay();
+        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+        const days = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+        return isWeekend ? `${days[dayOfWeek]} • 24h/24h` : `${days[dayOfWeek]} • 20h-minuit`;
+      };
+
+      const calculatePrice = () => {
+        const hourlyRate = 25;
+        return duration < 5 ? duration * hourlyRate : duration * hourlyRate - 15;
+      };
+
+      const isNightSurcharge = () => {
+        if (!selectedDate) return false;
+        const date = new Date(selectedDate);
+        const dayOfWeek = date.getDay();
+        const hour = parseInt(startTime.split(':')[0]);
+        if (dayOfWeek === 0) return hour >= 21 || hour < 8;
+        if (dayOfWeek === 6) return hour >= 21 || hour < 8;
+        if (dayOfWeek === 5) return hour >= 21;
+        return false;
+      };
+
+      const getEndTime = () => {
+        const [hours, minutes] = startTime.split(':').map(Number);
+        const endHours = (hours + duration) % 24;
+        return `${String(endHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+      };
+
+      const basePrice = calculatePrice();
+      const surcharged = isNightSurcharge();
+      const finalPrice = surcharged ? Math.round(basePrice * 1.2 * 100) / 100 : basePrice;
+      const deposit = Math.round(finalPrice * 0.3 * 100) / 100;
+
+      const handleSubmit = async () => {
+        setLoading(true);
+        try {
+          const booking = {
+            client_name: clientName,
+            client_email: clientEmail,
+            client_phone: clientPhone,
+            date: selectedDate,
+            start_time: startTime,
+            duration: duration,
+            price: finalPrice,
+            deposit: deposit,
+            status: 'pending',
+            created_at: new Date().toISOString()
+          };
+
+          const response = await fetch(`${SUPABASE_URL}/rest/v1/bookings`, {
+            method: 'POST',
+            headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify(booking)
+          });
+
+          if (response.ok) {
+            setSuccess(true);
+            setTimeout(() => {
+              setSelectedDate('');
+              setStartTime('');
+              setDuration(2);
+              setClientName('');
+              setClientEmail('');
+              setClientPhone('');
+              setStep(1);
+              setSuccess(false);
+            }, 3000);
+          }
+        } catch (e) {
+          alert('Erreur: ' + e.message);
+        }
+        setLoading(false);
+      };
+
+      if (success) {
+        return (
+          <div className="container">
+            <div className="success">
+              <h2>✓ Réservation confirmée!</h2>
+              <p>Un email de confirmation a été envoyé à <strong>{clientEmail}</strong></p>
+              <p style={{ fontSize: '20px', marginTop: '16px' }}>Acompte à payer: <strong style={{ color: '#d4a574' }}>{deposit}€</strong></p>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <>
+          <div className="header">
+            <h1>NOCTIS VOX LAB</h1>
+            <p style={{ fontSize: '12px', marginTop: '8px' }}>Studio d'enregistrement • Remouille (44)</p>
+          </div>
+
+          <div className="container" style={{ maxWidth: '600px' }}>
+            <h2>Réserver une session</h2>
+
+            {step === 1 ? (
+              <div className="grid">
+                <div>
+                  <label className="label">Date</label>
+                  <input type="date" value={selectedDate} onChange={(e) => { setSelectedDate(e.target.value); setStartTime(''); }} />
+                </div>
+
+                <div>
+                  <label className="label">Heure de début</label>
+                  {selectedDate && <p style={{ fontSize: '12px', marginBottom: '8px' }}>Créneaux disponibles • {getStudioHours()}</p>}
+                  <select value={startTime} onChange={(e) => setStartTime(e.target.value)} disabled={!selectedDate}>
+                    <option value="">Sélectionnez une heure</option>
+                    {getAvailableHours().map((hour) => (
+                      <option key={hour} value={`${hour}:00`}>{hour}:00</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="label">Durée (minimum 2h)</label>
+                  <div className="duration-buttons">
+                    {[2, 3, 4, 5, 6, 7, 8].map((h) => (
+                      <button key={h} className={`duration-btn ${duration === h ? 'active' : ''}`} onClick={() => setDuration(h)}>
+                        {h}h
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <h3>Récapitulatif</h3>
+                  <div style={{ fontSize: '14px', marginBottom: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ color: '#9b8b7e' }}>Horaire:</span>
+                      <span>{selectedDate ? new Date(selectedDate).toLocaleDateString('fr-FR') : '-'} • {startTime || '-'} - {startTime ? getEndTime() : '-'}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ color: '#9b8b7e' }}>Durée:</span>
+                      <span>{duration}h</span>
+                    </div>
+                    {surcharged && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                        <span style={{ color: '#d4a574' }}>Majoration nuit:</span>
+                        <span>+20%</span>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ borderTop: '1px solid #4a4038', paddingTop: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ color: '#9b8b7e' }}>Tarif:</span>
+                      <span style={{ fontSize: '20px', fontWeight: 'bold' }}>{finalPrice}€</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: '#9b8b7e' }}>Acompte (30%):</span>
+                      <span style={{ fontSize: '18px', fontWeight: '600' }}>{deposit}€</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button onClick={() => setStep(2)} disabled={!selectedDate || !startTime} style={{ width: '100%' }}>
+                  Continuer →
+                </button>
+              </div>
+            ) : (
+              <div className="grid">
+                <div>
+                  <label className="label">Nom</label>
+                  <input type="text" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Votre nom" />
+                </div>
+
+                <div>
+                  <label className="label">Email</label>
+                  <input type="email" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} placeholder="votre.email@exemple.com" />
+                </div>
+
+                <div>
+                  <label className="label">Téléphone</label>
+                  <input type="tel" value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} placeholder="06 XX XX XX XX" />
+                </div>
+
+                <div className="card">
+                  <h3>Résumé final</h3>
+                  <div style={{ fontSize: '14px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ color: '#9b8b7e' }}>Client:</span>
+                      <span>{clientName || '-'}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ color: '#9b8b7e' }}>Horaire:</span>
+                      <span>{new Date(selectedDate).toLocaleDateString('fr-FR')} • {startTime} - {getEndTime()}</span>
+                    </div>
+                  </div>
+                  <div style={{ borderTop: '1px solid #4a4038', paddingTop: '16px', marginTop: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ fontWeight: '600' }}>À payer (30%):</span>
+                      <span style={{ fontSize: '20px', fontWeight: 'bold' }}>{deposit}€</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="card">
+                  <h3>Paiement</h3>
+                  <p style={{ marginBottom: '16px', fontSize: '14px' }}>Cliquez ci-dessous pour payer l'acompte de <strong>{deposit}€</strong> via PayPal</p>
+                  <a href={`${PAYPAL_LINK}?amount=${deposit}`} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', width: '100%', textAlign: 'center', padding: '12px', backgroundColor: '#d4a574', color: '#0a0805', textDecoration: 'none', borderRadius: '6px', fontWeight: '600', marginBottom: '12px' }}>
+                    Payer {deposit}€ sur PayPal →
+                  </a>
+                  <p style={{ fontSize: '12px' }}>Lien: <code style={{ backgroundColor: '#0a0805', padding: '4px 8px', borderRadius: '4px' }}>{PAYPAL_LINK}</code></p>
+                </div>
+
+                <div className="button-group">
+                  <button className="button-secondary" onClick={() => setStep(1)}>← Retour</button>
+                  <button onClick={handleSubmit} disabled={!clientName || !clientEmail || !clientPhone || loading}>
+                    {loading ? 'Traitement...' : 'Confirmer'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div style={{ textAlign: 'center', marginTop: '40px' }}>
+              <button className="button-secondary" onClick={() => setShowVipLogin(!showVipLogin)}>
+                {showVipLogin ? '← Retour' : 'Accès VIP'}
+              </button>
+            </div>
+
+            {showVipLogin && (
+              <div className="card" style={{ maxWidth: '400px', margin: '40px auto' }}>
+                <h3 style={{ textAlign: 'center' }}>Connexion VIP</h3>
+                <input type="password" value={vipPassword} onChange={(e) => setVipPassword(e.target.value)} onKeyPress={(e) => e.key === 'Enter' && handleVipLogin()} placeholder="Mot de passe" />
+                <button onClick={handleVipLogin} style={{ width: '100%' }}>Connexion</button>
+              </div>
+            )}
+          </div>
+
+          <div className="footer">
+            <p>Noctis Vox Lab • SASU • APE 59.20Z</p>
+          </div>
+        </>
+      );
+    }
+
+    function DashboardPage({ onLogout, bookings, onBookingsChange, vipPasswordFromDB, onPasswordChange }) {
+      const [newPassword, setNewPassword] = useState('');
+      const [updatingPassword, setUpdatingPassword] = useState(false);
+
+      const handleChangePassword = async () => {
+        if (!newPassword || newPassword.length < 6) {
+          alert('Min 6 caractères');
+          return;
+        }
+        setUpdatingPassword(true);
+        try {
+          const settings = await fetch(`${SUPABASE_URL}/rest/v1/admin_settings?limit=1`, {
+            headers: { 'apikey': SUPABASE_KEY }
+          }).then(r => r.json());
+
+          if (settings && settings.length > 0) {
+            await fetch(`${SUPABASE_URL}/rest/v1/admin_settings?id=eq.${settings[0].id}`, {
+              method: 'PATCH',
+              headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ vip_password: newPassword })
+            });
+          }
+          alert('Mot de passe changé! ✅');
+          setNewPassword('');
+          onPasswordChange();
+        } catch (e) {
+          alert('Erreur: ' + e.message);
+        }
+        setUpdatingPassword(false);
+      };
+
+      const handleDeleteBooking = async (id) => {
+        if (window.confirm('Supprimer?')) {
+          try {
+            await fetch(`${SUPABASE_URL}/rest/v1/bookings?id=eq.${id}`, {
+              method: 'DELETE',
+              headers: { 'apikey': SUPABASE_KEY }
+            });
+            onBookingsChange();
+          } catch (e) {
+            alert('Erreur: ' + e.message);
+          }
+        }
+      };
+
+      const handleUpdateStatus = async (id, status) => {
+        try {
+          await fetch(`${SUPABASE_URL}/rest/v1/bookings?id=eq.${id}`, {
+            method: 'PATCH',
+            headers: { 'apikey': SUPABASE_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status })
+          });
+          onBookingsChange();
+        } catch (e) {
+          alert('Erreur: ' + e.message);
+        }
+      };
+
+      return (
+        <>
+          <div className="header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h1>NOCTIS VOX LAB</h1>
+              <p style={{ fontSize: '12px', marginTop: '8px' }}>Studio d'enregistrement • Remouille (44)</p>
+            </div>
+            <button className="button-secondary" onClick={onLogout}>Déconnexion</button>
+          </div>
+
+          <div className="container" style={{ maxWidth: '1000px' }}>
+            <h2>Dashboard Studio</h2>
+
+            <div className="card" style={{ marginBottom: '40px' }}>
+              <h3>🔐 Sécurité - Mot de passe VIP</h3>
+              <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Nouveau mot de passe (min 6 caractères)" />
+              <button onClick={handleChangePassword} disabled={updatingPassword || !newPassword}>
+                {updatingPassword ? 'Mise à jour...' : 'Changer le mot de passe'}
+              </button>
+            </div>
+
+            <div>
+              <h3>Réservations ({bookings.length})</h3>
+              {bookings.length === 0 ? (
+                <p style={{ color: '#9b8b7e' }}>Aucune réservation</p>
+              ) : (
+                bookings.map((booking) => (
+                  <div key={booking.id} className="booking-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '16px' }}>
+                      <div>
+                        <h4 style={{ margin: '0 0 8px 0', color: '#d4a574' }}>{booking.client_name}</h4>
+                        <div style={{ fontSize: '14px', color: '#9b8b7e' }}>
+                          <div>📅 {new Date(booking.date).toLocaleDateString('fr-FR')} • {booking.start_time}</div>
+                          <div>⏱️ {booking.duration}h</div>
+                          <div>💰 {booking.price}€ (Acompte: {booking.deposit}€)</div>
+                          <div>📧 {booking.client_email}</div>
+                          <div>📱 {booking.client_phone}</div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexDirection: 'column' }}>
+                        <select value={booking.status || 'pending'} onChange={(e) => handleUpdateStatus(booking.id, e.target.value)} style={{ width: '140px' }}>
+                          <option value="pending">En attente</option>
+                          <option value="confirmed">Confirmée</option>
+                          <option value="cancelled">Annulée</option>
+                        </select>
+                        <button className="button-secondary" onClick={() => handleDeleteBooking(booking.id)} style={{ padding: '8px 10px' }}>Supprimer</button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="footer">
+            <p>Noctis Vox Lab • SASU • APE 59.20Z</p>
+          </div>
+        </>
+      );
+    }
+
+    ReactDOM.render(<App />, document.getElementById('root'));
+  </script>
+</body>
+</html>
